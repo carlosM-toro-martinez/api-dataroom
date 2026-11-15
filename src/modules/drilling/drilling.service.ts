@@ -200,11 +200,18 @@ async function withProgress<T extends { id: string }>(rows: T[]) {
     _sum: { metersDrilled: true },
     _max: { toDepth: true },
   });
+  // La profundidad alcanzada también cuenta lo que reporta geología (por si falta algún parte de perforación).
+  const geology = await prisma.drillingGeologyReport.groupBy({
+    by: ["holeId"],
+    where: { holeId: { in: rows.map((row) => row.id) } },
+    _max: { toDepth: true },
+  });
   const byHole = new Map(totals.map((row) => [row.holeId, row]));
+  const geologyByHole = new Map(geology.map((row) => [row.holeId, row._max.toDepth ?? 0]));
   return rows.map((row) => ({
     ...row,
     drilledMeters: byHole.get(row.id)?._sum.metersDrilled ?? 0,
-    currentDepth: byHole.get(row.id)?._max.toDepth ?? 0,
+    currentDepth: Math.max(byHole.get(row.id)?._max.toDepth ?? 0, geologyByHole.get(row.id) ?? 0),
   }));
 }
 
@@ -267,7 +274,8 @@ export const holes = {
   async summary(id: string) {
     const hole = await holesBase.get(id);
     const meters = await prisma.drillingShiftReport.aggregate({ where: { holeId: id }, _sum: { metersDrilled: true }, _max: { toDepth: true } });
-    return { ...hole, drilledMeters: meters._sum.metersDrilled ?? 0, currentDepth: meters._max.toDepth ?? 0 };
+    const geology = await prisma.drillingGeologyReport.aggregate({ where: { holeId: id }, _max: { toDepth: true } });
+    return { ...hole, drilledMeters: meters._sum.metersDrilled ?? 0, currentDepth: Math.max(meters._max.toDepth ?? 0, geology._max.toDepth ?? 0) };
   },
 };
 
