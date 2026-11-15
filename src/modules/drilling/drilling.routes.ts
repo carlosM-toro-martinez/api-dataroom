@@ -8,6 +8,7 @@ import * as schema from "./drilling.schema.js";
 import * as service from "./drilling.service.js";
 import { geologyLog, geologyReports, photos } from "./drilling.geology.service.js";
 import { geologyObservations } from "./drilling.geology.observations.js";
+import { holeNotes } from "./drilling.notes.service.js";
 
 const vq = (s: any) => (req: any, res: any, next: any) => {
   const result = s.safeParse(req.query);
@@ -104,6 +105,12 @@ router.get("/dispatches", perf, vq(schema.dispatchQuerySchema), handle((req) => 
 router.get("/dispatches/:id", perf, id, handle((req) => service.dispatches.get(ctx.params(req).id)));
 router.post("/dispatches", perf, validate(schema.createDispatchSchema), handle((req) => service.dispatches.create(req.body, ctx.uid(req)), 201));
 router.delete("/dispatches/:id", perf, id, handle((req) => service.dispatches.remove(ctx.params(req).id)));
+
+// ─── Bitácora del pozo: cambios y decisiones (la editan Perforación y Geología) ──
+router.get("/hole-notes", anyDrilling, handle((req) => holeNotes.list(typeof req.query["holeId"] === "string" ? req.query["holeId"] : undefined)));
+router.post("/holes/:holeId/notes", anyDrilling, holeId, validate(schema.createHoleNoteSchema), handle((req) => holeNotes.create(ctx.params(req).holeId, req.body, ctx.uid(req)), 201));
+router.patch("/hole-notes/:id", anyDrilling, id, validate(schema.updateHoleNoteSchema), handle((req) => holeNotes.update(ctx.params(req).id, req.body, ctx.uid(req))));
+router.delete("/hole-notes/:id", anyDrilling, id, handle((req) => holeNotes.remove(ctx.params(req).id)));
 
 // ─── Geología: reporte diario, logueo y fotografías ──────────────────────────
 const photoUpload = multer({

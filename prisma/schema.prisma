@@ -1085,11 +1085,45 @@ model DrillingHole {
   photos           DrillingPhoto[]
   photoCounter     DrillingPhotoCounter?
   samples          DrillingSample[]
+  logbook          DrillingHoleNote[]
 
   @@index([campaignId])
   @@index([status])
   @@index([rigId])
   @@index([contractorId])
+}
+
+// Bitácora del pozo: cambios y decisiones tomadas (qué se hizo y por qué).
+model DrillingHoleNote {
+  id            String               @id @default(uuid())
+  holeId        String
+  date          DateTime
+  category      DrillingNoteCategory @default(OTHER)
+  title         String
+  change        String
+  reason        String
+  previousValue String?
+  newValue      String?
+  atDepth       Float?
+  decidedBy     String?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  createdById   Int?
+  updatedById   Int?
+  hole          DrillingHole         @relation(fields: [holeId], references: [id], onDelete: Cascade)
+
+  @@index([holeId, date])
+}
+
+enum DrillingNoteCategory {
+  DEPTH
+  TRAJECTORY
+  LOCATION
+  EQUIPMENT
+  GEOLOGY
+  SAMPLING
+  SCHEDULE
+  OTHER
 }
 
 // Parte diario de perforación (por turno).

@@ -420,3 +420,19 @@ export const updatePhotoSchema = z
   })
   .strict();
 export const photoFileQuerySchema = z.object({ variant: z.enum(["thumb", "full"]).default("full") });
+
+// ─── Bitácora del pozo: cambios y decisiones ─────────────────────────────────
+const NOTE_CATEGORIES = ["DEPTH", "TRAJECTORY", "LOCATION", "EQUIPMENT", "GEOLOGY", "SAMPLING", "SCHEDULE", "OTHER"] as const;
+const noteFields = {
+  date: datetime,
+  category: z.enum(NOTE_CATEGORIES),
+  title: z.string().trim().min(3, "Escribe un título corto.").max(160),
+  change: z.string().trim().min(3, "Describe qué se cambió o se hizo.").max(8000),
+  reason: z.string().trim().min(3, "Explica por qué se tomó la decisión.").max(8000),
+  previousValue: z.string().trim().max(200).nullable().optional(),
+  newValue: z.string().trim().max(200).nullable().optional(),
+  atDepth: z.number().min(0).nullable().optional(),
+  decidedBy: z.string().trim().max(200).nullable().optional(),
+};
+export const createHoleNoteSchema = z.object(noteFields).strict();
+export const updateHoleNoteSchema = z.object(noteFields).partial().strict();
