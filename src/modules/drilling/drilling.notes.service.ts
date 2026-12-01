@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma.js";
 import { HttpError } from "../../errors/http.error.js";
+import { geologyObservations } from "./drilling.geology.observations.js";
 
 async function assertHole(holeId: string) {
   const hole = await prisma.drillingHole.findUnique({ where: { id: holeId }, select: { id: true } });
@@ -26,6 +27,21 @@ function friendly(error: unknown): never {
 
 const toData = (data: Record<string, unknown>) => ({ ...data, ...(typeof data.date === "string" ? { date: new Date(data.date) } : {}) });
 
+// Las notas que crea el sistema al cambiar un dato protegido son el registro de ese cambio: no se tocan.
+async function assertEditable(id: string) {
+  const note = await prisma.drillingHoleNote.findUnique({ where: { id }, select: { automatic: true } });
+  if (note?.automatic) throw new HttpError("Esta nota la registró el sistema al cambiar un dato del pozo: no se puede editar ni eliminar.", 409);
+}
+
+// Al justificar una observación se guarda cómo estaba el dato, calculado aquí y no por quien envía la nota.
+async function observationLink(holeId: string, key: unknown) {
+  if (typeof key !== "string") return {};
+  const review = await geologyObservations.review(holeId);
+  const item = review.items.find((entry) => entry.key === key);
+  if (!item) throw new HttpError("La observación ya no existe: vuelve a revisar.", 409);
+  return { observationKey: key, observationSnapshot: item.fingerprint };
+}
+
 const flatten = <T extends { hole: { code: string } }>({ hole, ...note }: T) => ({ ...note, holeCode: hole.code });
 
 export const holeNotes = {
@@ -42,14 +58,17 @@ export const holeNotes = {
 
   async create(holeId: string, data: Record<string, unknown>, userId?: number) {
     await assertHole(holeId);
+    const { observationKey, ...fields } = data;
+    const link = await observationLink(holeId, observationKey);
     const note = await prisma.drillingHoleNote.create({
-      data: { ...(toData(data) as Prisma.DrillingHoleNoteUncheckedCreateInput), holeId, createdById: userId ?? null, updatedById: userId ?? null },
+      data: { ...(toData(fields) as Prisma.DrillingHoleNoteUncheckedCreateInput), ...link, holeId, createdById: userId ?? null, updatedById: userId ?? null },
       include: { hole: { select: { code: true } } },
     });
     return (await withAuthors([flatten(note)]))[0];
   },
 
   async update(id: string, data: Record<string, unknown>, userId?: number) {
+    await assertEditable(id);
     const note = await prisma.drillingHoleNote
       .update({
         where: { id },
@@ -61,6 +80,7 @@ export const holeNotes = {
   },
 
   async remove(id: string) {
+    await assertEditable(id);
     await prisma.drillingHoleNote.delete({ where: { id } }).catch(friendly);
     return { id };
   },

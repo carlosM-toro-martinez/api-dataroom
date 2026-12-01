@@ -150,7 +150,12 @@ export const importHolesSchema = z.object({
   campaignId: z.string().uuid(),
   holes: z.array(z.object(holeFields).strict()).min(1, "Agrega al menos un pozo").max(500),
 }).strict();
-export const updateHoleSchema = z.object(holeFields).partial().strict();
+// changeReason: obligatorio cuando se modifica un dato protegido (ver drilling.hole-changes.ts).
+export const updateHoleSchema = z.object({
+  ...holeFields,
+  changeReason: z.string().trim().min(5, "Explica el motivo del cambio").max(2000).optional(),
+  changeDecidedBy: z.string().trim().max(200).nullable().optional(),
+}).partial().strict();
 
 // ─── Registros del pozo ──────────────────────────────────────────────────────
 // ─── Parte diario (formato "Reporte diario de perforación diamantina") ───────
@@ -434,5 +439,5 @@ const noteFields = {
   atDepth: z.number().min(0).nullable().optional(),
   decidedBy: z.string().trim().max(200).nullable().optional(),
 };
-export const createHoleNoteSchema = z.object(noteFields).strict();
+export const createHoleNoteSchema = z.object({ ...noteFields, observationKey: z.string().trim().min(3).max(200).optional() }).strict();
 export const updateHoleNoteSchema = z.object(noteFields).partial().strict();

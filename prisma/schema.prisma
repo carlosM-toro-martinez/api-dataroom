@@ -1106,6 +1106,11 @@ model DrillingHoleNote {
   newValue      String?
   atDepth       Float?
   decidedBy     String?
+  // Observación del sistema que esta nota justifica, y cómo estaba el dato cuando se justificó.
+  observationKey      String?
+  observationSnapshot String?
+  // true: la creó el sistema al cambiar un dato protegido del pozo; no se edita ni se borra.
+  automatic     Boolean              @default(false)
   createdAt     DateTime             @default(now())
   updatedAt     DateTime             @updatedAt
   createdById   Int?
@@ -1113,6 +1118,7 @@ model DrillingHoleNote {
   hole          DrillingHole         @relation(fields: [holeId], references: [id], onDelete: Cascade)
 
   @@index([holeId, date])
+  @@index([observationKey])
 }
 
 enum DrillingNoteCategory {

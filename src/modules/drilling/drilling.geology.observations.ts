@@ -1,11 +1,15 @@
 import { prisma } from "../../config/prisma.js";
+import crypto from "node:crypto";
 import { photos } from "./drilling.geology.service.js";
+import { drillingChecks, lithologyVariants } from "./drilling.observations.checks.js";
 
 // Revisión de la información geológica ya cargada: dice qué está incompleto o no cuadra, sin corregir nada.
 // Cada observación explica el problema en palabras simples y señala dónde corregirlo.
 
 export type ObservationSeverity = "error" | "warning" | "info";
-export type ObservationCategory = "Reportes" | "Logueo" | "Fotos" | "Pozo";
+export type ObservationCategory = "Perforación" | "Mensuras" | "Reportes" | "Logueo" | "Fotos" | "Pozo";
+// pending: nadie la explicó · justified: hay una nota en la bitácora · changed: se justificó, pero el dato cambió después.
+export type ObservationStatus = "pending" | "justified" | "changed";
 
 export type Observation = {
   id: string;
@@ -17,8 +21,51 @@ export type Observation = {
   detail: string;
   suggestion: string;
   evidence: Array<{ label: string; value: string }>;
-  target: { tab: "reports" | "log" | "photos"; reportId?: string; photoIds?: string[] };
+  target: { tab: "reports" | "log" | "photos" | "drilling" | "hole"; reportId?: string; photoIds?: string[] };
 };
+
+export type ReviewedObservation = Observation & {
+  key: string; // identifica la observación aunque cambie el nombre del pozo
+  fingerprint: string; // cambia cuando cambian los datos que describe
+  status: ObservationStatus;
+  justification: null | { noteId: string; reason: string; decidedBy: string | null; date: string; createdAt: string; createdByName: string | null };
+};
+
+export const observationKey = (holeId: string, id: string) => `${holeId}:${id.slice(id.indexOf(":") + 1)}`;
+export const observationFingerprint = (o: Pick<Observation, "title" | "detail" | "evidence">) =>
+  crypto.createHash("sha256").update(JSON.stringify([o.title, o.detail, o.evidence])).digest("hex").slice(0, 24);
+
+// Une cada observación con la nota más reciente de la bitácora que la justifica.
+async function withJustifications(items: Observation[]): Promise<ReviewedObservation[]> {
+  const keys = items.map((item) => observationKey(item.holeId, item.id));
+  const notes = keys.length ? await prisma.drillingHoleNote.findMany({ where: { observationKey: { in: keys } }, orderBy: { createdAt: "asc" } }) : [];
+  const latest = new Map(notes.map((note) => [note.observationKey!, note]));
+  const ids = [...new Set([...latest.values()].map((note) => note.createdById).filter((id): id is number => id !== null))];
+  const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, nombre: true } }) : [];
+  const names = new Map(users.map((user) => [user.id, user.nombre]));
+  return items.map((item, index) => {
+    const key = keys[index]!;
+    const fingerprint = observationFingerprint(item);
+    const note = latest.get(key);
+    const status: ObservationStatus = !note ? "pending" : note.observationSnapshot === fingerprint ? "justified" : "changed";
+    return {
+      ...item,
+      key,
+      fingerprint,
+      status,
+      justification: note
+        ? {
+            noteId: note.id,
+            reason: note.reason,
+            decidedBy: note.decidedBy,
+            date: note.date.toISOString(),
+            createdAt: note.createdAt.toISOString(),
+            createdByName: note.createdById === null ? null : names.get(note.createdById) ?? null,
+          }
+        : null,
+    };
+  });
+}
 
 const EPS = 0.005;
 const m = (value: number) => `${String(+value.toFixed(2)).replace(".", ",")} m`;
@@ -65,7 +112,6 @@ export const geologyObservations = {
     const holes = await prisma.drillingHole.findMany({
       where: {
         ...(holeId ? { id: holeId } : {}),
-        OR: [{ geologyReports: { some: {} } }, { logIntervals: { some: {} } }, { photos: { some: {} } }],
       },
       orderBy: { code: "asc" },
       include: {
@@ -73,6 +119,7 @@ export const geologyObservations = {
         logIntervals: { orderBy: [{ fromDepth: "asc" }, { toDepth: "asc" }] },
         photos: { orderBy: { sequence: "asc" } },
         coreBoxes: true,
+        shiftReports: { orderBy: [{ date: "asc" }, { shift: "asc" }] },
       },
     });
     const integrity = await photos.integrity(holeId);
@@ -373,7 +420,7 @@ export const geologyObservations = {
         add({
           id: `${hole.code}:hole-deeper`, severity: "info", category: "Pozo",
           title: `Se perforó ${m(last.toDepth)}, más de lo programado (${m(planned)})`,
-          detail: `El último reporte llega a ${m(last.toDepth)} y la profundidad programada es ${m(planned)}.`, suggestion: "Si se amplió el pozo, actualiza la profundidad programada. Si no, revisa el reporte.",
+          detail: `El último reporte llega a ${m(last.toDepth)} y la profundidad programada es ${m(planned)}.`, suggestion: "Si el pozo se amplió a propósito, justifícalo en la bitácora. Si no, revisa el reporte.",
           evidence: [], target: { tab: "reports", reportId: last.id },
         });
       }
@@ -385,16 +432,31 @@ export const geologyObservations = {
         });
       }
 
-      stats.push({
+      for (const found of drillingChecks(hole)) add(found);
+
+      if (reports.length || log.length || pics.length) stats.push({
         hole: hole.code, holeId: hole.id, reports: reports.length, logIntervals: log.length, loggedMeters: +loggedMeters.toFixed(2),
         photos: pics.length, coreBoxPhotos: coreBoxPics.length, photosWithMeters: withDepth.length, photosWithBoxes: withBoxes.length, photosWithoutReport: unlinked.length,
         photoCoveredMeters: coveredMeters == null ? null : +coveredMeters.toFixed(2),
       });
     }
 
+    // Los códigos de litología se comparan contra el uso en todos los pozos.
+    const allLogs = holeId
+      ? await prisma.drillingHole.findMany({ select: { id: true, code: true, logIntervals: { select: { lithology: true } } } })
+      : holes;
+    items.push(...lithologyVariants(allLogs).filter((item) => !holeId || item.holeId === holeId));
+
     const order = { error: 0, warning: 1, info: 2 } as const;
     items.sort((a, b) => order[a.severity] - order[b.severity] || a.hole.localeCompare(b.hole) || a.category.localeCompare(b.category));
     const count = (s: ObservationSeverity) => items.filter((i) => i.severity === s).length;
-    return { generatedAt: new Date().toISOString(), summary: { error: count("error"), warning: count("warning"), info: count("info"), total: items.length }, holes: stats, items };
+    const reviewed = await withJustifications(items);
+    const byStatus = (s: ObservationStatus) => reviewed.filter((i) => i.status === s).length;
+    return {
+      generatedAt: new Date().toISOString(),
+      summary: { error: count("error"), warning: count("warning"), info: count("info"), total: items.length, pending: byStatus("pending"), justified: byStatus("justified"), changed: byStatus("changed") },
+      holes: stats,
+      items: reviewed,
+    };
   },
 };

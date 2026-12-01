@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma.js";
 import { logger } from "../../config/logger.js";
 import { HttpError } from "../../errors/http.error.js";
+import { changeNote, protectedChanges } from "./drilling.hole-changes.js";
 import type { CreateDispatchDTO, CreateResultDTO } from "./drilling.schema.js";
 
 type Query = { page?: number; limit?: number; search?: string; [key: string]: unknown };
@@ -218,7 +219,28 @@ async function withProgress<T extends { id: string }>(rows: T[]) {
 export const holes = {
   ...holesBase,
   async update(id: string, data: Record<string, unknown>, userId?: number) {
-    return holesBase.update(id, await withStatusDates(id, data), userId);
+    const { changeReason, changeDecidedBy, ...fields } = data;
+    const current = await prisma.drillingHole.findUnique({ where: { id } });
+    if (!current) throw new HttpError("Pozo: no encontrado.", 404);
+    const changes = protectedChanges(current, fields);
+    const next = await withStatusDates(id, fields);
+    if (changes.length === 0) return holesBase.update(id, next, userId);
+    if (typeof changeReason !== "string") {
+      throw new HttpError(`Para cambiar ${changes.map((change) => change.label).join(", ")} hay que indicar el motivo.`, 422);
+    }
+    // El cambio y su registro en la bitácora se guardan juntos: o quedan los dos o ninguno.
+    await prisma
+      .$transaction(async (tx) => {
+        await tx.drillingHole.update({ where: { id }, data: { ...(withDates(next) as object), updatedById: userId ?? null } as any });
+        await tx.drillingHoleNote.create({
+          data: { ...changeNote(changes, changeReason, changeDecidedBy), holeId: id, createdById: userId ?? null, updatedById: userId ?? null },
+        });
+      })
+      .catch((error) => {
+        if (error?.code === "P2002") throw new HttpError("Pozo: ya existe un registro con esos datos.", 409);
+        throw error;
+      });
+    return holesBase.get(id);
   },
   async importMany(campaignId: string, rows: Array<Record<string, unknown>>, userId?: number) {
     const campaign = await prisma.drillingCampaign.findUnique({ where: { id: campaignId }, select: { id: true } });
