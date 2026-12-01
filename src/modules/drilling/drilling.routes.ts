@@ -9,6 +9,7 @@ import * as service from "./drilling.service.js";
 import { geologyLog, geologyReports, photos } from "./drilling.geology.service.js";
 import { geologyObservations } from "./drilling.geology.observations.js";
 import { holeNotes } from "./drilling.notes.service.js";
+import { keepAuditContext } from "../../config/auditContext.js";
 
 const vq = (s: any) => (req: any, res: any, next: any) => {
   const result = s.safeParse(req.query);
@@ -113,7 +114,7 @@ router.patch("/hole-notes/:id", anyDrilling, id, validate(schema.updateHoleNoteS
 router.delete("/hole-notes/:id", anyDrilling, id, handle((req) => holeNotes.remove(ctx.params(req).id)));
 
 // ─── Geología: reporte diario, logueo y fotografías ──────────────────────────
-const photoUpload = multer({
+const photoUpload = keepAuditContext(multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 20 * 1024 * 1024, files: 2 },
   fileFilter: (_req, file, callback) => {
@@ -123,7 +124,7 @@ const photoUpload = multer({
 }).fields([
   { name: "file", maxCount: 1 },
   { name: "thumb", maxCount: 1 },
-]);
+]));
 
 router.get("/holes/:holeId/geology-reports", geo, holeId, handle((req) => geologyReports.listByHole(ctx.params(req).holeId)));
 router.post("/holes/:holeId/geology-reports", geo, holeId, validate(schema.createGeologyReportSchema), handle((req) => geologyReports.createForHole(ctx.params(req).holeId, req.body, ctx.uid(req)), 201));
@@ -133,7 +134,8 @@ router.delete("/geology-reports/:id", geo, id, handle((req) => geologyReports.re
 router.get("/holes/:holeId/geology-log", geo, holeId, handle((req) => geologyLog.get(ctx.params(req).holeId)));
 router.put("/holes/:holeId/geology-log", geo, holeId, validate(schema.replaceGeologyLogSchema), handle((req) => geologyLog.replace(ctx.params(req).holeId, req.body.rows, ctx.uid(req))));
 
-router.get("/geology-observations", geo, handle((req) => geologyObservations.review(typeof req.query["holeId"] === "string" ? req.query["holeId"] : undefined)));
+// Perforación y Geología ven las mismas observaciones.
+router.get("/geology-observations", anyDrilling, handle((req) => geologyObservations.review(typeof req.query["holeId"] === "string" ? req.query["holeId"] : undefined)));
 router.get("/photos-integrity", geo, handle((req) => photos.integrity(typeof req.query["holeId"] === "string" ? req.query["holeId"] : undefined)));
 router.get("/holes/:holeId/photos", geo, holeId, handle((req) => photos.listByHole(ctx.params(req).holeId)));
 router.post(

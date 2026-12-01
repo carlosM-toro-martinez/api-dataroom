@@ -1,6 +1,7 @@
 import fsp from "node:fs/promises";
 import { Router } from "express";
 import multer from "multer";
+import { keepAuditContext } from "../../config/auditContext.js";
 import { requirePermission } from "../../middleware/permission.middleware.js";
 import { authenticateMedia } from "./media.auth.js";
 import { dataRoomMediaRoot } from "./media.paths.js";
@@ -31,6 +32,6 @@ router.use(authenticateMedia);
 router.use(requirePermission("dataRoom"));
 router.get("/data-room", mediaController.listDataRoomMedia);
 router.get("/data-room/:key", mediaController.streamDataRoomMedia);
-router.post("/data-room/:key", upload.single("file"), mediaController.uploadDataRoomMedia);
+router.post("/data-room/:key", keepAuditContext(upload.single("file")), mediaController.uploadDataRoomMedia);
 
 export default router;

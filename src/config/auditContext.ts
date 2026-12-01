@@ -19,6 +19,15 @@ export const transactionStorage = new AsyncLocalStorage<boolean>();
 
 export const currentAuditContext = () => auditStorage.getStore();
 
+// Los lectores de formularios con archivos (multer) llaman a `next` desde los eventos del flujo, donde ya se
+// perdió el contexto: la escritura quedaba sin autor. Esto lo captura antes y lo restaura después.
+export function keepAuditContext<Req, Res>(middleware: (req: Req, res: Res, next: (error?: unknown) => void) => unknown) {
+  return (req: Req, res: Res, next: (error?: unknown) => void) => {
+    const context = auditStorage.getStore();
+    middleware(req, res, (error?: unknown) => (context ? auditStorage.run(context, () => next(error)) : next(error)));
+  };
+}
+
 export function setAuditActor(id: number | null | undefined, role?: string | null) {
   const context = auditStorage.getStore();
   if (!context) return;

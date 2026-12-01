@@ -1,5 +1,6 @@
 import { Router } from "express";
 import multer from "multer";
+import { keepAuditContext } from "../../config/auditContext.js";
 import { authenticate } from "../../middleware/auth.middleware.js";
 import { HIERARCHY_MODULES, requirePermission } from "../../middleware/permission.middleware.js";
 import { miningExcelController } from "./miningExcel.controller.js";
@@ -28,14 +29,14 @@ router.use(requirePermission(HIERARCHY_MODULES, "create"));
 // POST /api/imports/mining-excel/validate  — dry run
 router.post(
   "/validate",
-  upload.single("file"),
+  keepAuditContext(upload.single("file")),
   miningExcelController.validate,
 );
 
 // POST /api/imports/mining-excel/execute  — real import
 router.post(
   "/execute",
-  upload.single("file"),
+  keepAuditContext(upload.single("file")),
   miningExcelController.execute,
 );
 
