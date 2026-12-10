@@ -210,7 +210,9 @@ const labAssignmentEntrySchema = z.object({
 );
 
 export const createInteriorSampleWithResultsSchema = z.object({
-  interiorLaborId: z.string().uuid(),
+  interiorLaborId: z.string().uuid().optional(),
+  // Alternativa al ID cuando la labor se creó sin internet: el servidor la busca por nombre y, si no existe, la crea.
+  place: z.object({ area: z.string().min(1), level: z.string().min(1), labor: z.string().min(1) }).strict().optional(),
   interiorObjectiveId: z.string().uuid(),
   name: z.string().min(1).optional(),
   priority: z.enum(SAMPLE_PRIORITIES).optional(),

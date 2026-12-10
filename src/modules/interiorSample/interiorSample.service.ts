@@ -3,6 +3,7 @@ import { logger } from "../../config/logger.js";
 import { HttpError } from "../../errors/http.error.js";
 import { allocateGlobalSampleCode, assertCategoryUnchanged } from "../sampleCodes/sampleCode.service.js";
 import { assertSampleNameMatchesLocation } from "../sampleCodes/sampleName.js";
+import { resolveOrCreatePlace } from "../sampleCodes/placeResolver.js";
 import type {
   CreateInteriorAreaDTO,
   CreateInteriorDispatchDTO,
@@ -632,11 +633,21 @@ export const interiorSampleService = {
 
   // ─── InteriorSample con resultados (transacción) ──────────────────────────
   async createInteriorSampleWithResults(data: CreateInteriorSampleWithResultsDTO, userId?: number) {
-    const labor = await prisma.interiorLabor.findUnique({
-      where: { id: data.interiorLaborId },
-      include: { level: { include: { area: true } } },
-    });
-    if (!labor) throw new HttpError("Interior labor not found", 404);
+    let labor: any = data.interiorLaborId
+      ? await prisma.interiorLabor.findUnique({
+          where: { id: data.interiorLaborId },
+          include: { level: { include: { area: true } } },
+        })
+      : null;
+    if (!labor && data.place) {
+      labor = await resolveOrCreatePlace("interior", data.place, data.category ?? "EXPLORATION", userId);
+    }
+    if (!labor) {
+      throw new HttpError(
+        data.interiorLaborId ? "Interior labor not found" : "Falta la labor: envía interiorLaborId o place (área, nivel y labor).",
+        data.interiorLaborId ? 404 : 400,
+      );
+    }
     assertSampleNameMatchesLocation(data.name, { area: labor.level.area, level: labor.level, labor });
     const objective = await prisma.interiorObjective.findUnique({ where: { id: data.interiorObjectiveId } });
     if (!objective) throw new HttpError("Interior objective not found", 404);
@@ -655,7 +666,8 @@ export const interiorSampleService = {
         throw new HttpError("One or more elements not found", 404);
     }
 
-    const { labAssignments: labAssignmentsData, ...sampleFields } = data;
+    const { labAssignments: labAssignmentsData, place: _place, ...restFields } = data;
+    const sampleFields = { ...restFields, interiorLaborId: labor.id };
 
     return prisma.$transaction(async (tx) => {
       const category = sampleFields.category ?? "EXPLORATION";

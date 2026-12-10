@@ -3,6 +3,7 @@ import { logger } from "../../config/logger.js";
 import { HttpError } from "../../errors/http.error.js";
 import { allocateGlobalSampleCode, assertCategoryUnchanged } from "../sampleCodes/sampleCode.service.js";
 import { assertSampleNameMatchesLocation } from "../sampleCodes/sampleName.js";
+import { resolveOrCreatePlace } from "../sampleCodes/placeResolver.js";
 import type {
   CreateSurfaceAreaDTO,
   CreateSurfaceDispatchDTO,
@@ -716,11 +717,21 @@ export const surfaceSampleService = {
 
   // ─── SurfaceSample con resultados (transacción) ───────────────────────────
   async createSurfaceSampleWithResults(data: CreateSurfaceSampleWithResultsDTO, userId?: number) {
-    const labor = await prisma.surfaceLabor.findUnique({
-      where: { id: data.surfaceLaborId },
-      include: { level: { include: { area: true } } },
-    });
-    if (!labor) throw new HttpError("Surface labor not found", 404);
+    let labor: any = data.surfaceLaborId
+      ? await prisma.surfaceLabor.findUnique({
+          where: { id: data.surfaceLaborId },
+          include: { level: { include: { area: true } } },
+        })
+      : null;
+    if (!labor && data.place) {
+      labor = await resolveOrCreatePlace("surface", data.place, data.category ?? "EXPLORATION", userId);
+    }
+    if (!labor) {
+      throw new HttpError(
+        data.surfaceLaborId ? "Surface labor not found" : "Falta la labor: envía surfaceLaborId o place (área, nivel y labor).",
+        data.surfaceLaborId ? 404 : 400,
+      );
+    }
     assertSampleNameMatchesLocation(data.name, { area: labor.level.area, level: labor.level, labor });
     const objective = await prisma.surfaceObjective.findUnique({ where: { id: data.surfaceObjectiveId } });
     if (!objective) throw new HttpError("Surface objective not found", 404);
@@ -739,7 +750,8 @@ export const surfaceSampleService = {
         throw new HttpError("One or more elements not found", 404);
     }
 
-    const { labAssignments: labAssignmentsData, ...sampleFields } = data;
+    const { labAssignments: labAssignmentsData, place: _place, ...restFields } = data;
+    const sampleFields = { ...restFields, surfaceLaborId: labor.id };
 
     return prisma.$transaction(async (tx) => {
       const category = sampleFields.category ?? "EXPLORATION";

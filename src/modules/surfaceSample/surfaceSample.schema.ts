@@ -205,7 +205,9 @@ const labAssignmentEntrySchema = z.object({
 );
 
 export const createSurfaceSampleWithResultsSchema = z.object({
-  surfaceLaborId: z.string().uuid(),
+  surfaceLaborId: z.string().uuid().optional(),
+  // Alternativa al ID cuando la labor se creó sin internet: el servidor la busca por nombre y, si no existe, la crea.
+  place: z.object({ area: z.string().min(1), level: z.string().min(1), labor: z.string().min(1) }).strict().optional(),
   surfaceObjectiveId: z.string().uuid(),
   name: z.string().min(1).optional(),
   priority: z.enum(SAMPLE_PRIORITIES).optional(),
