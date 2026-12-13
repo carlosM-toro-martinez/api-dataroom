@@ -9,6 +9,9 @@ import * as service from "./drilling.service.js";
 import { geologyLog, geologyReports, photos } from "./drilling.geology.service.js";
 import { geologyObservations } from "./drilling.geology.observations.js";
 import { holeNotes } from "./drilling.notes.service.js";
+import { getDrillingActivity } from "./drilling.activity.js";
+import { getDrillingProgress } from "./drilling.progress.js";
+import { publishChanges } from "../realtime/realtime.js";
 import { keepAuditContext } from "../../config/auditContext.js";
 
 const vq = (s: any) => (req: any, res: any, next: any) => {
@@ -29,6 +32,7 @@ const vp = (s: any) => (req: any, res: any, next: any) => {
 
 const router = Router();
 router.use(authenticate);
+router.use(publishChanges("sondajes"));
 
 // Sondajes tiene dos permisos: Perforación (programas, pozos, partes, personal) y Geología
 // (reporte geológico, logueo, fotos). Ambos pueden consultar programas y pozos.
@@ -40,6 +44,8 @@ const id = vp(schema.idSchema);
 const holeId = vp(schema.holeIdSchema);
 
 router.get("/summary", anyDrilling, handle(() => service.getDrillingSummary()));
+router.get("/activity", requirePermission("avisosSondajes", "read"), handle(() => getDrillingActivity()));
+router.get("/progress", requirePermission("avanceSondajes", "read"), handle(() => getDrillingProgress()));
 
 // ─── Personal de perforación ─────────────────────────────────────────────────
 router.get("/personnel", perf, vq(schema.listQuerySchema), handle((req) => service.personnel.list(ctx.query(req))));
