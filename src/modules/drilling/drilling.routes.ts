@@ -10,6 +10,7 @@ import { geologyLog, geologyReports, photos } from "./drilling.geology.service.j
 import { geologyObservations } from "./drilling.geology.observations.js";
 import { holeNotes } from "./drilling.notes.service.js";
 import { getDrillingActivity } from "./drilling.activity.js";
+import { getDrillingAnalysis, getHistoricDrilling } from "./drilling.analysis.js";
 import { getDrillingProgress } from "./drilling.progress.js";
 import { publishChanges } from "../realtime/realtime.js";
 import { keepAuditContext } from "../../config/auditContext.js";
@@ -44,6 +45,9 @@ const id = vp(schema.idSchema);
 const holeId = vp(schema.holeIdSchema);
 
 router.get("/summary", anyDrilling, handle(() => service.getDrillingSummary()));
+router.get("/analysis", anyDrilling, handle(() => getDrillingAnalysis()));
+// Las perforaciones antiguas son del Data Room: se pide su permiso.
+router.get("/analysis/historic", anyDrilling, requirePermission("dataRoom", "read"), handle(() => getHistoricDrilling()));
 router.get("/activity", requirePermission("avisosSondajes", "read"), handle(() => getDrillingActivity()));
 router.get("/progress", requirePermission("avanceSondajes", "read"), handle(() => getDrillingProgress()));
 
