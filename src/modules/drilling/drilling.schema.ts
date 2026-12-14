@@ -151,6 +151,8 @@ export const importHolesSchema = z.object({
   holes: z.array(z.object(holeFields).strict()).min(1, "Agrega al menos un pozo").max(500),
 }).strict();
 // changeReason: obligatorio cuando se modifica un dato protegido (ver drilling.hole-changes.ts).
+export const realDepthSchema = z.object({ depth: z.number().positive().max(5000).nullable() }).strict();
+
 export const updateHoleSchema = z.object({
   ...holeFields,
   changeReason: z.string().trim().min(5, "Explica el motivo del cambio").max(2000).optional(),

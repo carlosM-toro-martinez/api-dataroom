@@ -11,7 +11,7 @@ import { geologyObservations } from "./drilling.geology.observations.js";
 import { holeNotes } from "./drilling.notes.service.js";
 import { getDrillingActivity } from "./drilling.activity.js";
 import { getDrillingAnalysis, getHistoricDrilling } from "./drilling.analysis.js";
-import { getDrillingProgress } from "./drilling.progress.js";
+import { getDrillingProgress, setRealDepth } from "./drilling.progress.js";
 import { publishChanges } from "../realtime/realtime.js";
 import { keepAuditContext } from "../../config/auditContext.js";
 
@@ -50,6 +50,7 @@ router.get("/analysis", anyDrilling, handle(() => getDrillingAnalysis()));
 router.get("/analysis/historic", anyDrilling, requirePermission("dataRoom", "read"), handle(() => getHistoricDrilling()));
 router.get("/activity", requirePermission("avisosSondajes", "read"), handle(() => getDrillingActivity()));
 router.get("/progress", requirePermission("avanceSondajes", "read"), handle(() => getDrillingProgress()));
+router.patch("/holes/:id/real-depth", requirePermission("avanceSondajes", "update"), vp(schema.idSchema), validate(schema.realDepthSchema), handle((req) => setRealDepth(ctx.params(req).id, req.body.depth, ctx.uid(req))));
 
 // ─── Personal de perforación ─────────────────────────────────────────────────
 router.get("/personnel", perf, vq(schema.listQuerySchema), handle((req) => service.personnel.list(ctx.query(req))));

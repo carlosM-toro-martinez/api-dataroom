@@ -1066,6 +1066,10 @@ model DrillingHole {
   azimuth          Float?
   dip              Float?
   finalDepth       Float?
+  // Metros perforados reales, anotados a mano por quien lleva el control.
+  realDepth        Float?
+  realDepthAt      DateTime?
+  realDepthById    Int?
   startedAt        DateTime?
   finishedAt       DateTime?
   notes            String?
